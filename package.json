@@ -1,0 +1,15 @@
+{
+  "name": "paper-master-server",
+  "version": "2.0.0",
+  "description": "Local group competition server for the EXAM app (Express 5, CommonJS)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node test/smoke-test.js",
+    "backup": "tar czf \"$HOME/paper-master-backup-$(date +%Y%m%d-%H%M%S).tar.gz\" data"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}

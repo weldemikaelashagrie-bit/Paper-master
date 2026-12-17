@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Host</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>Host control</h1>
+<div id="top" class="msg err hidden"></div>
+
+<section id="vLogin" class="card hidden">
+  <h2>Host key</h2>
+  <p class="small">Shown in Termux when the server starts. Also in <span class="mono">data/admin.key</span>.</p>
+  <input id="key" autocomplete="off" autocapitalize="characters"><button id="loginBtn">Continue</button>
+</section>
+
+<div id="vMain" class="hidden">
+  <section class="card"><h2>Students connect to</h2><div id="addrs" class="mono small">detecting...</div>
+    <div class="small">Students open that address in their browser and enter the room code.</div></section>
+
+  <section class="card"><h2>New competition</h2>
+    <label>Title</label><input id="title" value="Competition" maxlength="80">
+    <label>Duration (minutes)</label><input id="dur" type="number" min="1" max="600" value="30">
+    <label>Number of questions</label><input id="nq" type="number" min="1" max="300" value="20">
+    <label>Options per question (2-8)</label><input id="no" type="number" min="2" max="8" value="4">
+    <label>Answer key (optional, e.g. A,C,B,D ... use - to skip a question)</label><input id="akey" autocomplete="off">
+    <label>Paper: choose a PDF stored on the server (papers folder)</label><select id="paperSel"><option value="">-- none --</option></select>
+    <label>...or upload a PDF from this phone (max 25 MB)</label><input id="file" type="file" accept="application/pdf">
+    <label><input type="checkbox" id="first" checked> First valid submission ends the competition</label>
+    <button id="createBtn">Create room</button>
+  </section>
+
+  <section class="card"><h2>Rooms</h2><div id="roomList" class="small">none</div></section>
+
+  <section id="vRoom" class="card hidden">
+    <div class="big mono" id="rCode"></div>
+    <div class="small" style="text-align:center" id="rInfo"></div>
+    <div class="timer" id="rTimer"></div>
+    <div id="rMsg" class="msg hidden"></div>
+    <button class="ok" id="startBtn">Start</button><button class="bad" id="endBtn">End now</button><button class="sec" id="cancelBtn">Cancel</button>
+    <a class="btn" id="csvLink">Download CSV</a>
+    <h2 style="margin-top:12px">Participants (<span id="pCount">0</span>, submitted <span id="sCount">0</span>)</h2>
+    <table id="pTable"></table>
+    <h2 style="margin-top:12px">Results</h2>
+    <label>Set / change answer key</label><input id="newKey" autocomplete="off"><button class="sec" id="keyBtn">Save key</button>
+    <table id="rTable"></table><div id="missing" class="small"></div>
+  </section>
+</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let K = localStorage.getItem('pm_admin') || '', sel = null, st = null, offset = 0;
+function hdr(extra) { return Object.assign({ 'x-admin-key': K }, extra || {}); }
+function api(url, opts) {
+  opts = opts || {}; opts.headers = hdr(opts.headers);
+  return fetch(url, opts).then(async (r) => {
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.code = j.code; throw e; }
+    return j;
+  });
+}
+const post = (url, body) => api(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+function err(m) { const t = $('top'); t.textContent = m || ''; t.classList.toggle('hidden', !m); }
+function cell(tr, text, tag) { const c = document.createElement(tag || 'td'); c.textContent = text; tr.appendChild(c); return c; }
+function fmt(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+async function login() {
+  try { await api('/api/rooms'); localStorage.setItem('pm_admin', K); $('vLogin').classList.add('hidden'); $('vMain').classList.remove('hidden'); err(''); init(); }
+  catch (e) { $('vLogin').classList.remove('hidden'); $('vMain').classList.add('hidden'); if (K) err(e.message); }
+}
+$('loginBtn').onclick = () => { K = $('key').value.trim(); login(); };
+
+async function init() {
+  try { const i = await api('/api/info'); $('addrs').textContent = i.addresses.length ? i.addresses.map((a) => 'http://' + a.address + ':' + i.port).join('   ') : 'Not detected. Use your hotspot IP (see Wi-Fi/hotspot settings) with :3000'; } catch (e) {}
+  try { const p = await api('/api/papers'); const s = $('paperSel'); p.papers.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n; s.appendChild(o); }); } catch (e) {}
+  loadRooms(); setInterval(loop, 1500); setInterval(tick, 250);
+}
+async function loadRooms() {
+  const r = await api('/api/rooms'); const box = $('roomList'); box.textContent = '';
+  if (!r.rooms.length) box.textContent = 'none';
+  r.rooms.forEach((x) => { const b = document.createElement('button'); b.className = x.code === sel ? '' : 'sec'; b.textContent = x.code + ' - ' + x.title + ' (' + x.status + ')'; b.onclick = () => select(x.code); box.appendChild(b); });
+}
+function select(code) { sel = code; $('vRoom').classList.remove('hidden'); $('csvLink').href = '/api/rooms/' + code + '/export.csv?key=' + encodeURIComponent(K); $('csvLink').setAttribute('download', ''); loop(); loadRooms(); }
+
+$('createBtn').onclick = async () => {
+  err(''); $('createBtn').disabled = true;
+  try {
+    const f = $('file').files[0], paperName = $('paperSel').value;
+    if (!f && !paperName) throw new Error('Choose a PDF from the list or upload one.');
+    const r = await post('/api/rooms', { title: $('title').value, durationMinutes: Number($('dur').value), numQuestions: Number($('nq').value), numOptions: Number($('no').value), answerKey: $('akey').value, endOnFirstSubmission: $('first').checked, paperName: f ? undefined : paperName });
+    if (f) await api('/api/rooms/' + r.code + '/paper?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'content-type': 'application/pdf' }, body: f });
+    select(r.code);
+  } catch (e) { err(e.message); }
+  $('createBtn').disabled = false;
+};
+async function act(path) { try { await post('/api/rooms/' + sel + '/' + path); loop(); loadRooms(); err(''); } catch (e) { err(e.message); } }
+$('startBtn').onclick = () => act('start');
+$('endBtn').onclick = () => { if (confirm('End the competition now?')) act('end'); };
+$('cancelBtn').onclick = () => { if (confirm('Cancel the competition? Data is kept.')) act('cancel'); };
+$('keyBtn').onclick = async () => { try { await post('/api/rooms/' + sel + '/key', { answerKey: $('newKey').value }); $('newKey').value = ''; err(''); loop(); } catch (e) { err(e.message); } };
+
+let looping = false;
+async function loop() {
+  if (!sel || looping) return; looping = true;
+  try {
+    const t0 = Date.now();
+    const [s, r] = await Promise.all([api('/api/rooms/' + sel + '/state'), api('/api/rooms/' + sel + '/results')]);
+    offset = s.serverNow - (t0 + Date.now()) / 2; st = s; draw(s, r);
+  } catch (e) { err(e.message); }
+  looping = false;
+}
+function draw(s, r) {
+  $('rCode').textContent = s.code;
+  const why = { first_submission: 'ended: ' + s.firstSubmitterName + ' submitted first', time_up: 'ended: time up', host_ended: 'ended by host', host_cancelled: 'cancelled by host' }[s.endReason] || '';
+  $('rInfo').textContent = s.title + ' | ' + s.status + (why ? ' (' + why + ')' : '') + ' | ' + s.numQuestions + ' questions | paper: ' + (s.paperName || 'none') + ' | key: ' + (s.hasKey ? 'yes' : 'no');
+  $('startBtn').disabled = s.status !== 'lobby' || !s.hasPaper;
+  $('endBtn').disabled = $('cancelBtn').disabled = !(s.status === 'lobby' || s.status === 'running');
+  $('pCount').textContent = s.participantCount; $('sCount').textContent = s.submissionCount;
+  const pt = $('pTable'); pt.textContent = '';
+  s.participants.forEach((p) => { const tr = document.createElement('tr'); const c = cell(tr, ''); const d = document.createElement('span'); d.className = 'dot' + (p.connected ? ' on' : ''); c.appendChild(d); c.appendChild(document.createTextNode(p.name)); cell(tr, p.submitted ? 'Submitted ' + new Date(p.submittedAt).toLocaleTimeString() : (p.connected ? 'Working' : 'Offline')); pt.appendChild(tr); });
+  const rt = $('rTable'); rt.textContent = '';
+  const h = document.createElement('tr'); ['#', 'Name', 'Time', 'Score'].forEach((x) => cell(h, x, 'th')); rt.appendChild(h);
+  r.submissions.forEach((x) => { const tr = document.createElement('tr'); cell(tr, x.rank); cell(tr, x.name); cell(tr, Math.round(x.elapsedMs / 1000) + 's'); cell(tr, x.score == null ? '-' : x.score + '/' + x.outOf); rt.appendChild(tr);
+    const t2 = document.createElement('tr'); const c = cell(t2, x.answers.map((a, i) => (i + 1) + (a == null ? '-' : String.fromCharCode(65 + a))).join(' ')); c.colSpan = 4; c.className = 'mono small'; rt.appendChild(t2); });
+  $('missing').textContent = r.notSubmitted.length ? 'No submission: ' + r.notSubmitted.join(', ') : '';
+}
+function tick() {
+  if (!st) return;
+  $('rTimer').textContent = st.status === 'running' ? fmt(st.endsAt - (Date.now() + offset)) : (st.status === 'lobby' ? fmt(st.durationSec * 1000) : '');
+}
+if (K) login(); else $('vLogin').classList.remove('hidden');
+</script></body></html>

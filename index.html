@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join competition</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<h1>Paper Master Competition</h1>
+<div id="net" class="msg warn hidden">Connection problem. Retrying... your answers are saved on this phone.</div>
+
+<section id="vJoin" class="card hidden">
+  <h2>Join a competition</h2>
+  <label>Room code</label><input id="code" maxlength="6" autocapitalize="characters" autocomplete="off">
+  <label>Your name or ID</label><input id="name" maxlength="40" autocomplete="off">
+  <button id="joinBtn">Join</button>
+  <div id="joinErr" class="msg err hidden"></div>
+</section>
+
+<section id="vLobby" class="card hidden">
+  <h2 id="lTitle"></h2>
+  <p>You are in as <b id="lName"></b>. Waiting for the host to start...</p>
+  <p class="small">Keep this page open.</p>
+</section>
+
+<section id="vRun" class="hidden">
+  <div class="card"><div class="small" id="rTitle"></div><div class="timer" id="timer">--:--</div>
+    <a class="btn" id="pdfLink" target="_blank" rel="noopener">Open question paper (PDF)</a>
+    <div class="small">The PDF opens in a new tab. Come back to this tab to answer. The timer keeps running.</div></div>
+  <div class="card">
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="card">
+    <h2 id="qHead"></h2><div class="opts" id="opts"></div>
+    <button class="sec" id="prev">Previous</button><button class="sec" id="next">Next</button>
+    <button class="sec" id="clr">Clear answer</button>
+  </div>
+  <div class="card"><div id="answered" class="small"></div><button class="ok" id="submitBtn">Submit answers</button>
+    <div id="subMsg" class="msg hidden"></div></div>
+</section>
+
+<section id="vDone" class="card hidden"><h2 id="dHead"></h2><div id="dBody"></div>
+  <button class="sec" id="leave">Leave this room</button></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const SK = 'pm_session';
+let S = null, st = null, offset = 0, cur = 0, answers = [], built = '', busy = false;
+try { S = JSON.parse(localStorage.getItem(SK) || 'null'); } catch (e) {}
+
+function api(url, opts) {
+  return fetch(url, opts).then(async (r) => {
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.code = j.code; e.status = r.status; throw e; }
+    return j;
+  });
+}
+function rid() { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join(''); }
+function show(id) { ['vJoin', 'vLobby', 'vRun', 'vDone'].forEach((v) => $(v).classList.toggle('hidden', v !== id)); }
+const akey = () => 'pm_ans_' + S.code + '_' + S.pid;
+const skey = () => 'pm_sid_' + S.code + '_' + S.pid;
+function saveAns() { try { localStorage.setItem(akey(), JSON.stringify(answers)); } catch (e) {} }
+function fmt(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function setMsg(el, text, cls) { el.textContent = text; el.className = 'msg ' + cls + (text ? '' : ' hidden'); }
+
+$('joinBtn').onclick = async () => {
+  const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim();
+  if (!code || !name) return setMsg($('joinErr'), 'Enter the room code and your name.', 'err');
+  $('joinBtn').disabled = true;
+  try {
+    const r = await api('/api/rooms/' + encodeURIComponent(code) + '/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+    S = { code: r.code, pid: r.pid, token: r.token, name: r.name };
+    localStorage.setItem(SK, JSON.stringify(S));
+    startSession();
+  } catch (e) { setMsg($('joinErr'), e.message, 'err'); }
+  $('joinBtn').disabled = false;
+};
+$('leave').onclick = () => { if (confirm('Leave this room on this phone?')) clearSession(); };
+function clearSession(msg) { localStorage.removeItem(SK); S = null; st = null; built = ''; show('vJoin'); if (msg) setMsg($('joinErr'), msg, 'err'); }
+
+function startSession() {
+  try { answers = JSON.parse(localStorage.getItem(akey()) || 'null') || []; } catch (e) { answers = []; }
+  cur = 0; built = ''; $('submitBtn').disabled = false; poll();
+}
+let polling = false;
+async function poll() {
+  if (!S || polling) return; polling = true;
+  try {
+    const t0 = Date.now();
+    const s = await api('/api/rooms/' + S.code + '/state?pid=' + encodeURIComponent(S.pid) + '&token=' + encodeURIComponent(S.token));
+    offset = s.serverNow - (t0 + Date.now()) / 2;
+    st = s; $('net').classList.add('hidden'); render();
+  } catch (e) {
+    if (e.code === 'BAD_SESSION' || e.code === 'NO_ROOM') { polling = false; return clearSession(e.message); }
+    $('net').classList.remove('hidden');
+  }
+  polling = false;
+  if (S) setTimeout(poll, 1000);
+}
+function render() {
+  if (!st) return;
+  if (st.me.submitted) {
+    show('vDone'); $('dHead').textContent = 'Submitted \u2713';
+    $('dBody').textContent = 'Your answers were received by the server at ' + new Date(st.me.submittedAt).toLocaleTimeString() + '. You are done.' + (st.status === 'running' ? ' The competition is still running for others.' : '');
+    return;
+  }
+  if (st.status === 'lobby') { show('vLobby'); $('lTitle').textContent = st.title; $('lName').textContent = S.name; return; }
+  if (st.status === 'ended' || st.status === 'cancelled') {
+    show('vDone');
+    $('dHead').textContent = st.status === 'cancelled' ? 'Competition cancelled' : 'Competition ended';
+    $('dBody').textContent = st.endReason === 'first_submission' ? 'Ended because ' + (st.firstSubmitterName || 'someone') + ' submitted first. Your answers were not submitted.'
+      : st.endReason === 'time_up' ? 'Time is up. Your answers were not submitted.' : st.status === 'cancelled' ? 'The host cancelled this competition.' : 'The host ended the competition.';
+    return;
+  }
+  show('vRun');
+  $('rTitle').textContent = st.title;
+  $('pdfLink').href = '/api/rooms/' + S.code + '/paper?pid=' + encodeURIComponent(S.pid) + '&token=' + encodeURIComponent(S.token);
+  if (built !== st.code + st.numQuestions) build();
+  drawQ();
+}
+function build() {
+  built = st.code + st.numQuestions;
+  while (answers.length < st.numQuestions) answers.push(null);
+  answers.length = st.numQuestions;
+  const g = $('grid'); g.textContent = '';
+  for (let i = 0; i < st.numQuestions; i++) { const b = document.createElement('button'); b.textContent = i + 1; b.onclick = () => { cur = i; drawQ(); }; g.appendChild(b); }
+}
+function drawQ() {
+  if (!st || st.status !== 'running') return;
+  $('qHead').textContent = 'Question ' + (cur + 1) + ' of ' + st.numQuestions;
+  const o = $('opts'); o.textContent = '';
+  for (let i = 0; i < st.numOptions; i++) {
+    const b = document.createElement('button'); b.textContent = String.fromCharCode(65 + i);
+    if (answers[cur] === i) b.className = 'sel';
+    b.onclick = () => { answers[cur] = i; saveAns(); drawQ(); };
+    o.appendChild(b);
+  }
+  [...$('grid').children].forEach((b, i) => { b.className = (answers[i] != null ? 'done ' : '') + (i === cur ? 'cur' : ''); });
+  $('answered').textContent = answers.filter((a) => a != null).length + ' of ' + st.numQuestions + ' answered';
+}
+$('prev').onclick = () => { if (cur > 0) { cur--; drawQ(); } };
+$('next').onclick = () => { if (st && cur < st.numQuestions - 1) { cur++; drawQ(); } };
+$('clr').onclick = () => { answers[cur] = null; saveAns(); drawQ(); };
+
+$('submitBtn').onclick = async () => {
+  if (busy) return;
+  const left = answers.filter((a) => a == null).length;
+  if (!confirm((left ? left + ' question(s) unanswered. ' : '') + 'Submit now? You cannot change your answers afterwards.')) return;
+  busy = true; $('submitBtn').disabled = true;
+  let sid = localStorage.getItem(skey()); if (!sid) { sid = rid(); localStorage.setItem(skey(), sid); }
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      await api('/api/rooms/' + S.code + '/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: S.pid, token: S.token, submissionId: sid, answers }) });
+      setMsg($('subMsg'), 'Submitted successfully.', 'good'); busy = false; polling = false; poll(); return;
+    } catch (e) {
+      if (e.status && e.status < 500) { setMsg($('subMsg'), e.message, 'err'); break; }
+      setMsg($('subMsg'), 'No connection. Retrying (' + (attempt + 1) + ')...', 'warn');
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  busy = false; $('submitBtn').disabled = false;
+};
+
+setInterval(() => {
+  if (!st || st.status !== 'running' || !st.endsAt) return;
+  $('timer').textContent = fmt(st.endsAt - (Date.now() + offset));
+}, 250);
+
+const urlCode = new URLSearchParams(location.search).get('code');
+if (urlCode) $('code').value = urlCode.toUpperCase();
+if (S) startSession(); else show('vJoin');
+</script></body></html>

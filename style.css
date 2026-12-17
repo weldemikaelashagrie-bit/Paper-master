@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f3f5f9;color:#1b2430;font-size:16px}
+main{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:1.3rem;margin:.2em 0 .6em}h2{font-size:1.05rem;margin:0 0 .6em}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+label{display:block;font-size:.85rem;margin:.6em 0 .2em;color:#4a5668}
+input,select{width:100%;padding:12px;font-size:1rem;border:1px solid #b9c2d0;border-radius:8px;background:#fff}
+input[type=checkbox]{width:auto}
+button{padding:12px 16px;font-size:1rem;border:0;border-radius:8px;background:#2563eb;color:#fff;margin:4px 4px 4px 0}
+button.sec{background:#e3e8f0;color:#1b2430}button.bad{background:#c62828}button.ok{background:#2e7d32}
+button:disabled{opacity:.5}
+.big{font-size:2.2rem;font-weight:700;letter-spacing:.15em;text-align:center}
+.timer{font-size:2rem;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.msg{padding:10px;border-radius:8px;margin:8px 0}.err{background:#fde7e7;color:#8a1c1c}.good{background:#e3f6e5;color:#1d5e22}.warn{background:#fff3d6;color:#6b4e00}
+.opts button{display:block;width:100%;text-align:left;background:#e3e8f0;color:#1b2430;margin:6px 0;font-size:1.1rem}
+.opts button.sel{background:#2563eb;color:#fff}
+.grid{display:flex;flex-wrap:wrap;gap:6px}.grid button{width:44px;padding:8px 0;margin:0;background:#e3e8f0;color:#1b2430;text-align:center}
+.grid button.done{background:#bfdcff}.grid button.cur{outline:3px solid #2563eb}
+table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{padding:6px 4px;border-bottom:1px solid #e3e8f0;text-align:left;vertical-align:top}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#bbb;margin-right:6px}.dot.on{background:#2e7d32}
+.mono{font-family:monospace;word-break:break-all}.small{font-size:.85rem;color:#4a5668}.hidden{display:none}
+a.btn{display:inline-block;padding:12px 16px;border-radius:8px;background:#2e7d32;color:#fff;text-decoration:none;margin:4px 4px 4px 0}
